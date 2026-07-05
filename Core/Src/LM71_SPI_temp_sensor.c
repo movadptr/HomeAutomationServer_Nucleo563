@@ -11,7 +11,7 @@ extern SPI_HandleTypeDef hspi5;
 
 float convertLM71RawVal2Temp(int16_t rawtemp)
 {
-	float temp = ((rawtemp >> 2) * LM71_LSB_VAL);
+	float temp = (((rawtemp >> 2) * LM71_LSB_VAL) + LM71_TOFFSET);
 
 	if ( (temp<LM71_MIN_TEMP) && (temp>LM71_MAX_TEMP) )
 	{

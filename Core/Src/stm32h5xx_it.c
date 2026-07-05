@@ -255,7 +255,7 @@ void USART2_IRQHandler(void)
 			}
 			else//receive should have been terminated
 			{
-
+				uart_state = UART_RX_ERROR;
 			}
 
 		}else{}

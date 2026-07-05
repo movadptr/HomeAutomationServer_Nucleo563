@@ -92,7 +92,7 @@ typedef struct
 /* Exported macro ------------------------------------------------------------*/
 /* USER CODE BEGIN EM */
 #define PRINT_IP_ADDRESS(addr)           do { \
-                                              printf("STM32 %s: %lu.%lu.%lu.%lu \n\r", #addr, \
+                                              printf("STM32 %s: %lu.%lu.%lu.%lu \r\n", #addr, \
                                               (addr >> 24) & 0xff,                    \
                                               (addr >> 16) & 0xff,                    \
                                               (addr >> 8) & 0xff,                     \
@@ -100,7 +100,7 @@ typedef struct
                                          } while(0)
 
 #define PRINT_DATA(addr, port, data)    do { \
-                                              printf("[%lu.%lu.%lu.%lu:%u] -> '%s' \n\r", \
+                                              printf("[%lu.%lu.%lu.%lu:%u] -> '%s' \r\n", \
                                               (addr >> 24) & 0xff,                      \
                                               (addr >> 16) & 0xff,                      \
                                               (addr >> 8) & 0xff,                       \
@@ -108,7 +108,7 @@ typedef struct
                                         } while(0)
 
 #define PRINT_SNTP_SERVER(addr)  do { \
-                                       printf("Client connected to SNTP server: [%lu.%lu.%lu.%lu] \n\r", \
+                                       printf("Client connected to SNTP server: [%lu.%lu.%lu.%lu] \r\n", \
                                        (addr >> 24) & 0xff,                      \
                                        (addr >> 16) & 0xff,                    \
                                        (addr >> 8) & 0xff,                   \
@@ -116,10 +116,10 @@ typedef struct
                                     } while(0)
 
 #define PRINT_CNX_SUCC()          do { \
-                                        printf("SNTP client connected to NTP server : < %s > \n\r", SNTP_SERVER_NAME);\
+                                        printf("SNTP client connected to NTP server : < %s > \r\n", SNTP_SERVER_NAME);\
                                      } while(0)
 
-#define INFO_STR_LEN			250U
+#define REFRESH_STR_LEN			400U
 #define HTTPS_TRIG_PRESC_CMP 	3U
 
 /* USER CODE END EM */

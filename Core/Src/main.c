@@ -78,6 +78,8 @@ extern volatile uint32_t** node_data_pp;
 
 extern TX_SEMAPHORE RTCALARMASemaphore;
 
+volatile uint8_t auto_mode = HA_SECR_M0;
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -152,7 +154,7 @@ int main(void)
 		Error_Handler();
 	}
 
-	printf("\n\rTempsensor device ID:%x\n\r", LM71_init(SPI_TEMP_ROOM_CS_Pin, SPI_TEMP_ROOM_CS_GPIO_Port) & 0x0000ffff);
+	printf("\r\nTempsensor device ID:%x\r\n", LM71_init(SPI_TEMP_ROOM_CS_Pin, SPI_TEMP_ROOM_CS_GPIO_Port) & 0x0000ffff);
 
 	oled_init();
 	write_text_H(0, 0, "H563ZI", Pixel_on, size_5x8);
@@ -802,14 +804,15 @@ void HAL_GPIO_EXTI_Rising_Callback(uint16_t GPIO_Pin)
 
 
 ///////////////////////////////////////////////////////////////////////////////////////////
-int8_t check_alarm(uint32_t current_time, uint32_t* HAalarms_F, int8_t start_indx)
+int8_t check_alarm(uint32_t current_time, uint32_t* last_ts_check, uint32_t* HAalarms_F, int8_t start_indx)
 {
+	(*last_ts_check) = current_time;
 	while(start_indx < HA_ALARM_LEN)
 	{
 #ifdef DEBUG
-		printf("alarm[%i]___%li___%li___\n\r",start_indx, HAalarms_F[start_indx], current_time);
+		printf("alarm[%i]___%li___%li___\r\n",start_indx, HAalarms_F[start_indx], current_time);
 #endif
-		if(HAalarms_F[start_indx] == current_time)
+		if((HAalarms_F[start_indx] == current_time) || (((*last_ts_check) < HAalarms_F[start_indx]) && (current_time > HAalarms_F[start_indx])) )
 		{
 			return start_indx;
 		}

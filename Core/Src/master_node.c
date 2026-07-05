@@ -58,14 +58,14 @@ int8_t N_MasterReadNodeData(uint8_t nodeaddr, uint8_t function, volatile uint32_
 	}
 
 	uint16_t txdata[6] = {N_ADDR|nodeaddr, 6, N_CMD_READ, function, 0x0000, N_IDLE_CHAR};
+	uint16_t rxdata[N_MAX_RX_BUFF];
 	uint8_t rxlen = 0;
 
-	N_UART_Transmit(txdata, 6);
-	if(N_UART_receive(&rxlen)==0)
+	if(N_UART_transmit_receive_r(txdata, 6, rxdata, &rxlen)==0)
 	{
 		if(data != NULL)
 		{
-			*data = ((uart_rx_buff[4]<<0) | (uart_rx_buff[5]<<8) | (uart_rx_buff[6]<<16) | (uart_rx_buff[7]<<24));//save received data
+			*data = ((rxdata[4]<<0) | (rxdata[5]<<8) | (rxdata[6]<<16) | (rxdata[7]<<24));//save received data
 		}
 	}
 
@@ -138,6 +138,7 @@ void N_MasterReadFirstRelevantNodeData(uint8_t function, volatile uint32_t** dat
 		tx_thread_priority_change(thread_ptr, new_priority, &priority);
 
 		uint16_t txdata[6] = {N_ADDR, 6, N_CMD_READ, function, 0x0000, N_IDLE_CHAR};
+		uint16_t rxdata[N_MAX_RX_BUFF];
 		uint8_t rxlen = 0;
 
 		for(uint8_t nodeindx=0; nodeindx<N_NODE_AMOUNT; nodeindx++)
@@ -148,10 +149,9 @@ void N_MasterReadFirstRelevantNodeData(uint8_t function, volatile uint32_t** dat
 				{
 					txdata[0] = (N_ADDR|(nodeindx+1));
 					tx_thread_sleep(1);//1ms
-					N_UART_Transmit(txdata, 6);
-					if(N_UART_receive(&rxlen)==0)
+					if(N_UART_transmit_receive_r(txdata, 6, rxdata, &rxlen)==0)
 					{
-						(*node_data_ppp)[nodeindx][cindx] = ((uart_rx_buff[4]<<0) | (uart_rx_buff[5]<<8) | (uart_rx_buff[6]<<16) | (uart_rx_buff[7]<<24));//save received data
+						(*node_data_ppp)[nodeindx][cindx] = ((rxdata[4]<<0) | (rxdata[5]<<8) | (rxdata[6]<<16) | (rxdata[7]<<24));//save received data
 						if(data!=NULL)
 						{
 							*data = &((*node_data_ppp)[nodeindx][cindx]);//copy received data location to use immediately
@@ -192,6 +192,7 @@ void N_MasterRefreshAllNodeData(volatile uint16_t*** capabilities_ppp, volatile 
 		tx_thread_priority_change(thread_ptr, new_priority, &priority);
 
 		uint16_t txdata[6] = {N_ADDR, 6, N_CMD_READ, 0x0000, 0x0000, N_IDLE_CHAR};
+		uint16_t rxdata[N_MAX_RX_BUFF];
 		uint8_t rxlen = 0;
 
 		for(uint8_t nodeindx=0; nodeindx<N_NODE_AMOUNT; nodeindx++)
@@ -200,23 +201,11 @@ void N_MasterRefreshAllNodeData(volatile uint16_t*** capabilities_ppp, volatile 
 			{
 				txdata[0] = (N_ADDR|(nodeindx+1));
 				txdata[3] = (*capabilities_ppp)[nodeindx][cindx];
-				N_UART_Transmit(txdata, 6);
-				if(N_UART_receive(&rxlen)==0)
+				if(N_UART_transmit_receive_r(txdata, 6, rxdata, &rxlen)==0)
 				{
-					(*node_data_ppp)[nodeindx][cindx] = ((uart_rx_buff[4]<<0) | (uart_rx_buff[5]<<8) | (uart_rx_buff[6]<<16) | (uart_rx_buff[7]<<24));
+					(*node_data_ppp)[nodeindx][cindx] = ((rxdata[4]<<0) | (rxdata[5]<<8) | (rxdata[6]<<16) | (rxdata[7]<<24));
 				}
-	#ifdef DEBUG
-				printf("a_%i__c_", txdata[0]);
-				uint8_t asd = 0;
-				while(asd<rxlen)
-				{
-					printf("%i_",uart_rx_buff[asd]);
-					asd++;
-				}
-				printf(".\n\n\r");
-	#else
 				tx_thread_sleep(4);//4ms  //TODO debug, why is it working with this?????
-	#endif
 			}
 		}
 		//restore priority
@@ -233,7 +222,8 @@ void N_MasterInitNodeNetwork(volatile uint16_t*** capabilitiesf_ppp, volatile ui
 
 	uint16_t addr = 0;
 
-	uint16_t tx[5] = {N_ADDR, 5, N_CMD_GET_CAPABILITIES, 0x0000/*dummy tmp CRC val*/, N_IDLE_CHAR};
+	uint16_t txdata[5] = {N_ADDR, 5, N_CMD_GET_CAPABILITIES, 0x0000/*dummy tmp CRC val*/, N_IDLE_CHAR};
+	uint16_t rxdata[N_MAX_RX_BUFF];
 	uint8_t rxlen = 0;
 
 	//allocate mem for capabilities
@@ -246,31 +236,56 @@ void N_MasterInitNodeNetwork(volatile uint16_t*** capabilitiesf_ppp, volatile ui
 
 	while(addr < N_NODE_AMOUNT)
 	{
-		tx[0] = (N_ADDR|(addr+1));
+		txdata[0] = (N_ADDR|(addr+1));
 		HAL_Delay(1);
-		N_UART_Transmit(tx, 5);
-		if(N_UART_receive(&rxlen)==0)
+		if(N_UART_transmit_receive_r(txdata, 5, rxdata, &rxlen)==0)
 		{
-			N_MasterStoreCapabilities(uart_rx_buff, rxlen, capabilitiesf_ppp, addr, node_data_ppp);
+			N_MasterStoreCapabilities(rxdata, rxlen, capabilitiesf_ppp, addr, node_data_ppp);
 		}
 		addr++;
 	}
 }
 
-int8_t N_UART_receive(uint8_t* len)
+int8_t N_UART_transmit_receive_r(uint16_t* txdata, uint8_t txlen, uint16_t* rxdata, uint8_t* rxlen)
+{
+	int8_t retries = 2;
+	int8_t rxret = 0;
+
+	N_UART_Transmit(txdata, txlen);
+	do
+	{
+		rxret = N_UART_receive(rxdata, rxlen);
+
+#if ENABLE_ERROR_MSGS_ON_UART
+		if(rxret == -1)
+		{
+			printf("#ERROR receive timeout at node%i for tx msg:",txdata[0]&(~N_ADDR));//mask out the 0x100 address marker
+			for(uint16_t indx = 1; indx<txdata[1]; indx++)//use the DLC field as a limit for the loop
+			{
+				printf("%04x ",txdata[indx]);
+			}
+			printf("\r\n");
+		}
+#endif
+		retries--;
+	}
+	while((rxret!=0) && (retries>=0));
+
+	return rxret;
+}
+
+int8_t N_UART_receive(uint16_t* rxdata, uint8_t* len)
 {
 	uint32_t cnt = 0;
 	LL_GPIO_ResetOutputPin(RS485_DIR_GPIO_Port, RS485_DIR_Pin);//set RS485 transceiver to rx mode //bab
 
-	while((uart_state != UART_WAIT_FOR_PROCESS) && (cnt<10000000))
+	while((uart_state != UART_WAIT_FOR_PROCESS) && (cnt<10000000)) //probably about 37ms //TODO make a proper timeout
 	{
 		__NOP();
-		//TODO timeout
-		//ha a timeout lejárt return -1
 		cnt++;
 	}
 
-	if(cnt >= 10000000)
+	if(cnt >= 10000000)//timeout elapsed without receiveing the whole msg
 	{
 		uart_rx_buff[1] = 10;
 		uart_rx_buff[2] = N_CMD_READ;
@@ -283,13 +298,17 @@ int8_t N_UART_receive(uint8_t* len)
 		uart_rx_buff[9] = 0x1ff;
 		uart_rx_buff_indx=10;
 		HAL_GPIO_TogglePin(RED_LED_GPIO_Port, RED_LED_Pin);
+		return -1;
 	}
-
 
 	if(len != NULL)
 	{
 		(*len) = uart_rx_buff_indx;
 	}
+
+	memcpy((void*)rxdata, (void*)uart_rx_buff, (*len)*2/*bc the size is 16 bit, and this copies bytes*/);
+
+	uart_state = UART_READY;
 
 	return 0;
 }
@@ -298,7 +317,7 @@ int8_t N_UART_receive(uint8_t* len)
  * txbuff -
  * len - length of buffer (num of uint16_t elements)
  */
-void N_UART_Transmit(uint16_t* txbuff, uint8_t len)
+void N_UART_Transmit(uint16_t* txdata, uint8_t len)
 {
 	uint8_t indx = 0;
 
@@ -306,7 +325,7 @@ void N_UART_Transmit(uint16_t* txbuff, uint8_t len)
 	LL_GPIO_SetOutputPin(RS485_DIR_GPIO_Port, RS485_DIR_Pin);//set RS485 transceiver to tx mode
 	while(indx<len)
 	{
-		LL_USART_TransmitData9(USART2, txbuff[indx]);
+		LL_USART_TransmitData9(USART2, txdata[indx]);
 		indx ++;
 		while(LL_USART_IsActiveFlag_TC(USART2) == 0)
 		{

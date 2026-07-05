@@ -29,6 +29,8 @@
 #define LM71_MIN_TEMP	(-40.0f)
 #define LM71_MAX_TEMP	150.0f
 
+#define LM71_TOFFSET	-1.35f
+
 #define LM71_DEVICE_ID	0x800f
 
 float convertLM71RawVal2Temp(int16_t rawtemp);

@@ -74,3 +74,4 @@ dkms.conf
 *.list
 
 Core/Inc/ha_secr.h
+Core/src/ha_secr.c

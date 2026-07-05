@@ -56,8 +56,8 @@
 #define N_FUNCTION_NONE					0x00
 
 #define N_EAST_SHADER					0x01
-#define N_SHADER_OPEN_POS	0
-#define N_SHADER_CLOSED_POS	(-100)
+#define N_SHADER_OPEN_POS	(-100)	//TODO change when new servo is built;  0
+#define N_SHADER_CLOSED_POS	100		//(-100)
 
 #define N_WEST_SHADER 					0x02
 #define N_NORTH_SHADER					0x03
@@ -77,6 +77,7 @@
 #define UART_RX_STARTED			0x01
 #define UART_WAIT_FOR_PROCESS	0x02
 #define UART_TRANSMITTING		0x03
+#define UART_RX_ERROR			0x04
 
 #define UART_TIMEOUT_VAL_S		1U //sec
 #define UART_TIMEOUT_OFF		0xff//shows that the timeout counting is not going on
@@ -85,8 +86,9 @@ void delay100us_b(uint32_t us100);
 
 void sec_timer_interrupt_callback(void);								
 
-void N_UART_Transmit(uint16_t* txbuff, uint8_t len);
-int8_t N_UART_receive(uint8_t* len);
+void N_UART_Transmit(uint16_t* txdata, uint8_t len);
+int8_t N_UART_receive(uint16_t* rxdata, uint8_t* len);
+int8_t N_UART_transmit_receive_r(uint16_t* txdata, uint8_t txlen, uint16_t* rxdata, uint8_t* rxlen);
 void N_MasterStoreCapabilities(volatile uint16_t* rxbuff, uint8_t rxlen, volatile uint16_t*** capabilitiesf_ppp, uint8_t addr, volatile uint32_t*** node_data_ppp);
 void N_MasterInitNodeNetwork(volatile uint16_t*** capabilitiesf_ppp, volatile uint32_t*** node_data_ppp);
 int8_t N_MasterWriteNodeData(uint8_t nodeaddr, uint8_t function, uint32_t data);

@@ -32,6 +32,7 @@
 #include "nx_ip.h"
 #include "nx_secure_tls_api.h"
 #include "nx_web_http_client.h"
+#include "nx_icmpv4.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -41,7 +42,14 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+#define ca_cert_der 		gts_root_r1_der
+#define ca_cert_der_len 	gts_root_r1_der_len
 
+#define TLS_PACKET_BUFFER_SIZE     18000
+
+#ifndef NX_WEB_HTTP_SERVER_SESSION_MAX
+#define NX_WEB_HTTP_SERVER_SESSION_MAX          2
+#endif
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -87,19 +95,17 @@ TX_SEMAPHORE RTCALARMASemaphore;
 extern TX_MUTEX uart2_mutex;
 
 uint32_t HAalarms[HA_ALARM_LEN] = {0};
+uint32_t last_alarm_check = 0;
+extern volatile uint8_t auto_mode;
+
 volatile uint8_t https_trigger_presc = 0;
 
-#define TLS_PACKET_BUFFER_SIZE     18000
 UCHAR tls_packet_buffer[TLS_PACKET_BUFFER_SIZE];
 NX_WEB_HTTP_CLIENT http_client;
 NX_SECURE_TLS_SESSION tls_session;
-#ifndef NX_WEB_HTTP_SERVER_SESSION_MAX
-#define NX_WEB_HTTP_SERVER_SESSION_MAX          2
-#endif
 static CHAR crypto_metadata_client[20000 * NX_WEB_HTTP_SERVER_SESSION_MAX];
+
 // Trusted CA certificate for https Client
-#define ca_cert_der 		gts_root_r1_der
-#define ca_cert_der_len 	gts_root_r1_der_len
 extern const unsigned int gts_root_r1_der_len;
 extern unsigned char gts_root_r1_der[1371];
 static NX_SECURE_X509_CERT trusted_certificate;
@@ -157,7 +163,7 @@ UINT MX_NetXDuo_Init(VOID *memory_ptr)
   (void)byte_pool;
   /* USER CODE END App_NetXDuo_MEM_POOL */
   /* USER CODE BEGIN 0 */
-  printf("Nx_application started..\n\r");
+  printf("Nx_application started..\r\n");
   /* USER CODE END 0 */
 
   /* Initialize the NetXDuo system. */
@@ -554,14 +560,14 @@ static void App_SNTP_Thread_Entry(ULONG info)
 
     if (ret != NX_SUCCESS)
     {
-      printf("Internal error with getting local time 0x%x\n\r", ret);
+      printf("Internal error with getting local time 0x%x\r\n", ret);
       Error_Handler();
     }
     else
     {
       time_update_after_boot_flag = 1;
-      printf("\nSNTP update :\n\r");
-      printf("%s\n\n\r",buffer);
+      printf("\nSNTP update :\r\n");
+      printf("%s\r\n\n",buffer);
 
     }
   }
@@ -630,7 +636,7 @@ static VOID App_UDP_Thread_Entry(ULONG thread_input)
   }
   else
   {
-    printf("UDP Server listening on PORT %d.. \n\r", DEFAULT_PORT);
+    printf("UDP Server listening on PORT %d.. \r\n", DEFAULT_PORT);
   }
 
   while(1)
@@ -664,78 +670,93 @@ static VOID App_UDP_Thread_Entry(ULONG thread_input)
 
 		HAdata.last_action_timestamp = ts_data;
 
-		if(strcmp((char*)data_buffer, HA_SECR_STR1) == 0)
+		while(1)
 		{
-			char txstr[INFO_STR_LEN] = {0};
-			float TempOut=0, TempRoom1 = 0, TempRoom2 = 0;
-			union{float f; uint32_t u;}cnv;
-
-			N_MasterGetFirstRelevantNodeData(N_OUTSIDE_TEMPERATURE_SENSOR, &cnv.u, &node_capabilities_pp, &node_data_pp);
-			TempOut = cnv.f;
-
-			N_MasterGetFirstRelevantNodeData(N_ROOM_TEMPERATURE_SENSOR, &cnv.u, &node_capabilities_pp, &node_data_pp);
-			TempRoom1 = cnv.f;
-
-			N_GetNodeData(node_data_pp[2-1], &cnv.u, N_ROOM_TEMPERATURE_SENSOR, node_capabilities_pp[2-1]);
-			TempRoom2 = cnv.f;
-
-			snprintf(txstr, INFO_STR_LEN, "INFO_Server datetime:\t%s\nBoot datetime:\t\t\t%s\nIP update:\t\t\t\t\t\t%s\nServer temp:\t\t%.2f°C\nRoom temp1:\t\t%.2f°C\nRoom temp2:\t\t%.2f°C\nOut temp:\t\t\t\t\t%.2f°C",
-					 ts_str,
-					 HAdata.time_update_after_boot_timestamp!=NULL?HAdata.time_update_after_boot_timestamp:"no_ts",
-					 HAdata.ip_change_timestamp[0]!=0?HAdata.ip_change_timestamp:"no_ts",
-					 HAdata.temperature_server,
-					 TempRoom1,
-					 TempRoom2,
-					 TempOut);
-
-			txstr[INFO_STR_LEN-1] = 0;//make sure zero terminated
-			ret = createAndSendUDPPacket(source_ip_address, source_port, txstr);
-			if (ret != NX_SUCCESS)	{ Error_Handler();}
-		}
-
-		if(strcmp((char*)data_buffer, HA_SECR_STR2) == 0)
-		{
-			N_WriteEveryRelevantNode(N_INDICATOR_LED, 1U, &node_capabilities_pp, &node_data_pp);
-		}
-		else if(strcmp((char*)data_buffer, HA_SECR_STR3) == 0)
-		{
-			N_WriteEveryRelevantNode(N_INDICATOR_LED, 0U, &node_capabilities_pp, &node_data_pp);
-		}
-
-
-		if(strcmp((char*)data_buffer, HA_SECR_STR15) == 0)
-		{
-			N_WriteEveryRelevantNode(N_LIVING_ROOM_SMALL_LIGHT, 1U, &node_capabilities_pp, &node_data_pp);
-		}
-		else if(strcmp((char*)data_buffer, HA_SECR_STR16) == 0)
-		{
-			N_WriteEveryRelevantNode(N_LIVING_ROOM_SMALL_LIGHT, 0U, &node_capabilities_pp, &node_data_pp);
-		}
-
-
-		if(strncmp((char*)data_buffer, HA_SECR_STR4, HA_SECR_STR4_LEN) == 0)
-		{
-			union{uint32_t u; int32_t i;}cnv;
-
-			cnv.i = atoi((const char*)data_buffer+HA_SECR_STR4_LEN);//convert pos from string to num
-			if((cnv.i<=100)&&(cnv.i>=(-100)))
+			//READ STUFF
+			if(strcmp((char*)data_buffer, HA_SECR_STR1) == 0)
 			{
-				N_WriteEveryRelevantNode(N_EAST_SHADER, cnv.u, &node_capabilities_pp, &node_data_pp);
+				//gather the data
+				char txstr[REFRESH_STR_LEN] = {0};
+				union{float f; uint32_t u;}cnv;
+				UDP_STR_STRUCT udps = {0};
+
+				udps.txstr_p = txstr;
+				udps.ts_str_p = ts_str;
+
+				N_MasterGetFirstRelevantNodeData(N_OUTSIDE_TEMPERATURE_SENSOR, &cnv.u, &node_capabilities_pp, &node_data_pp);
+				udps.TempOut = cnv.f;
+				N_MasterGetFirstRelevantNodeData(N_ROOM_TEMPERATURE_SENSOR, &cnv.u, &node_capabilities_pp, &node_data_pp);
+				udps.TempRoom1 = cnv.f;
+				N_GetNodeData(node_data_pp[2-1], &cnv.u, N_ROOM_TEMPERATURE_SENSOR, node_capabilities_pp[2-1]);
+				udps.TempRoom2 = cnv.f;
+				N_MasterGetFirstRelevantNodeData(N_OUTSIDE_LIGHT_SENSOR, &udps.lxout, &node_capabilities_pp, &node_data_pp);
+				N_MasterGetFirstRelevantNodeData(N_INDICATOR_LED, &udps.ledtest, &node_capabilities_pp, &node_data_pp);
+				{
+					union{uint32_t u; int i;}cnv_shdr;
+					N_MasterGetFirstRelevantNodeData(N_EAST_SHADER, &cnv_shdr.u, &node_capabilities_pp, &node_data_pp);
+					udps.shdrpos = cnv_shdr.i;
+				}
+				N_MasterGetFirstRelevantNodeData(N_LIVING_ROOM_SMALL_LIGHT, &udps.livingroomsmalllight, &node_capabilities_pp, &node_data_pp);
+
+				sec_assemble_udp_str(&udps);
+
+				txstr[REFRESH_STR_LEN-1] = 0;//make sure zero terminated
+				ret = createAndSendUDPPacket(source_ip_address, source_port, txstr);
+				if (ret != NX_SUCCESS)	{ Error_Handler();}
+				break;
 			}
-		}
-		if(strcmp((char*)data_buffer, HA_SECR_STR9) == 0)
-		{
-			union{uint32_t u; int i;}cnv;
-			char txstr[40] = {0};
-			char tmpvals[20] = {0};
 
-			N_MasterGetFirstRelevantNodeData(N_EAST_SHADER, &cnv.u, &node_capabilities_pp, &node_data_pp);
-			snprintf(tmpvals, 20, "%i", cnv.i);
-			memcpy(txstr, HA_SECR_STR9, HA_SECR_STR9_LEN);
-			memcpy(txstr+HA_SECR_STR9_LEN, tmpvals, 20);
-			txstr[40-1] = 0;//bab
+			//WRITE STUFF
+			if(strcmp((char*)data_buffer, HA_SECR_STR2) == 0)
+			{
+				N_WriteEveryRelevantNode(N_INDICATOR_LED, 1U, &node_capabilities_pp, &node_data_pp);
+				break;
+			}
+			else if(strcmp((char*)data_buffer, HA_SECR_STR3) == 0)
+			{
+				N_WriteEveryRelevantNode(N_INDICATOR_LED, 0U, &node_capabilities_pp, &node_data_pp);
+				break;
+			}else{}
 
-			(void)createAndSendUDPPacket(source_ip_address, source_port, txstr);
+
+			if(strcmp((char*)data_buffer, HA_SECR_STR15) == 0)
+			{
+				N_WriteEveryRelevantNode(N_LIVING_ROOM_SMALL_LIGHT, 1U, &node_capabilities_pp, &node_data_pp);
+				break;
+			}
+			else if(strcmp((char*)data_buffer, HA_SECR_STR16) == 0)
+			{
+				N_WriteEveryRelevantNode(N_LIVING_ROOM_SMALL_LIGHT, 0U, &node_capabilities_pp, &node_data_pp);
+				break;
+			}
+
+
+			if(strncmp((char*)data_buffer, HA_SECR_STR4, HA_SECR_STR4_LEN) == 0)
+			{
+				union{uint32_t u; int32_t i;}cnv;
+
+				cnv.i = atoi((const char*)data_buffer+HA_SECR_STR4_LEN);//convert pos from string to num
+				if((cnv.i<=100)&&(cnv.i>=(-100)))
+				{
+					N_WriteEveryRelevantNode(N_EAST_SHADER, cnv.u, &node_capabilities_pp, &node_data_pp);
+				}
+				break;
+			}
+
+			if(strcmp((char*)data_buffer, HA_SECR_STR17) == 0)
+			{
+				auto_mode = HA_SECR_M0;
+				break;
+			}
+			if(strcmp((char*)data_buffer, HA_SECR_STR18) == 0)
+			{
+				auto_mode = HA_SECR_M1;
+				break;
+			}
+
+			//if no command compared successfully then spoof an unreachable dst
+			NX_ICMPV4_SEND_DEST_UNREACHABLE(&NetXDuoEthIpInstance, data_packet, 3);
+			break;//break infinite loop
 		}
 
 		//resend the same packet to the client
@@ -783,12 +804,12 @@ static VOID App_Link_Thread_Entry(ULONG thread_input)
         status = nx_ip_interface_status_check(&NetXDuoEthIpInstance, 0, NX_IP_ADDRESS_RESOLVED, &actual_status, 100);
         if(status == NX_SUCCESS)
         {
-          printf("The network cable is connected again.\n\r");
-          printf("UDP Server is available again.\n\r");
+          printf("The network cable is connected again.\r\n");
+          printf("UDP Server is available again.\r\n");
         }
         else
         {
-          printf("The network cable is connected.\n\r");
+          printf("The network cable is connected.\r\n");
           //Send command to Enable Nx driver
           nx_ip_driver_direct_command(&NetXDuoEthIpInstance, NX_LINK_ENABLE, &actual_status);
           //Restart DHCP Client
@@ -803,7 +824,7 @@ static VOID App_Link_Thread_Entry(ULONG thread_input)
       {
         linkdown = 1;
         //The network cable is not connected
-        printf("The network cable is not connected.\n\r");
+        printf("The network cable is not connected.\r\n");
       }
     }
 
@@ -844,7 +865,12 @@ static VOID App_HTTPS_Thread_Entry(ULONG thread_input)
 
 			//get
 			status = Http_request(&input_data);
-			if(status != NX_SUCCESS)	{ printf("icanhazip.com request not successful, status:%i\n\r", status);}
+			if(status != NX_SUCCESS)
+			{
+#if ENABLE_ERROR_MSGS_ON_UART
+				printf("#ERROR icanhazip.com request not successful, status:%i\r\n", status);
+#endif
+			}
 
 			//process
 			if(input_data.return_data_p != NULL)
@@ -886,7 +912,9 @@ static VOID App_HTTPS_Thread_Entry(ULONG thread_input)
 			status = Http_request(&input_data);
 			if(status != NX_SUCCESS)
 			{
-				printf("firebase get request not successful, status:%i\n\r", status);
+#if ENABLE_ERROR_MSGS_ON_UART
+				printf("#ERROR firebase get request not successful, status:%i\r\n", status);
+#endif
 			}
 
 			//process
@@ -913,7 +941,9 @@ static VOID App_HTTPS_Thread_Entry(ULONG thread_input)
 				}
 				else
 				{
-					printf("cannot find ip in response\n\r");
+#if ENABLE_ERROR_MSGS_ON_UART
+					printf("#ERROR cannot find ip in response\r\n");
+#endif
 					StoredIpAddress = 0;
 				}
 			}
@@ -946,7 +976,7 @@ static VOID App_HTTPS_Thread_Entry(ULONG thread_input)
 			input_data.server_ip_address.nxd_ip_version = NX_IP_VERSION_V4;
 			input_data.hostURL = StrAllocAndCpy("firestore.googleapis.com");
 			if(input_data.hostURL == NULL)	{ Error_Handler();}
-			input_data.resource = StrAllocAndCpy(HA_SECR_STR6);
+			input_data.resource = StrAllocAndCpy(HA_SECR_STR5);
 			if(input_data.resource == NULL)	{ Error_Handler();}
 			ULONG part1 = strlen(HA_SECR_STR7);
 			ULONG part2 = strlen(patch_ip_str);
@@ -960,11 +990,16 @@ static VOID App_HTTPS_Thread_Entry(ULONG thread_input)
 
 			//patch
 			status = Http_request(&input_data);
-			if(status != NX_SUCCESS)	{ printf("firebase patch request not successful, status:%i\n\r", status);}
+			if(status != NX_SUCCESS)
+			{
+#if ENABLE_ERROR_MSGS_ON_UART
+				printf("#ERROR firebase patch request not successful, status:%i\r\n", status);
+#endif
+			}
 			else
 			{
-				printf("patch content:%s\n\r", input_data.resource_content);
-				printf("patch status:%i\n\r", status);
+				printf("patch content:%s\r\n", input_data.resource_content);
+				printf("patch status:%i\r\n", status);
 			}
 
 			//process
@@ -1027,11 +1062,17 @@ static VOID App_HTTPS_Thread_Entry(ULONG thread_input)
 
 				//patch
 				status = Http_request(&input_data);
-				if(status != NX_SUCCESS)	{ printf("firebase patch request not successful, status:%i\n\r", status);}
+
+				if(status != NX_SUCCESS)
+				{
+#if ENABLE_ERROR_MSGS_ON_UART
+					printf("#ERROR firebase patch request not successful, status:%i\r\n", status);
+#endif
+				}
 				else
 				{
-					printf("patch content:%s\n\r", input_data.resource_content);
-					printf("patch status:%i\n\r", status);
+					printf("patch content:%s\r\n", input_data.resource_content);
+					printf("patch status:%i\r\n", status);
 				}
 
 				//process
@@ -1086,13 +1127,44 @@ static VOID App_RTC_ALARM_A_Thread_Entry(ULONG thread_input)
 			}else{}
 		}else{}
 
+		if((RTC_Time.Seconds == 0) && (auto_mode == HA_SECR_M1)) //in every minute
+		{
+			union{float f; uint32_t u;}cnv_temp;
+			float t_in = 0, t_out = 0;
+			uint32_t light = 0;
+			union{uint32_t u; int32_t i;}cnv_shader;
+
+			N_MasterGetFirstRelevantNodeData(N_ROOM_TEMPERATURE_SENSOR, &cnv_temp.u, &node_capabilities_pp, &node_data_pp);
+			t_in = cnv_temp.f;
+			N_MasterGetFirstRelevantNodeData(N_OUTSIDE_TEMPERATURE_SENSOR, &cnv_temp.u, &node_capabilities_pp, &node_data_pp);
+			t_out = cnv_temp.f;
+			N_MasterGetFirstRelevantNodeData(N_OUTSIDE_LIGHT_SENSOR, &light, &node_capabilities_pp, &node_data_pp);
+			N_MasterGetFirstRelevantNodeData(N_EAST_SHADER, &cnv_shader.u, &node_capabilities_pp, &node_data_pp);
+
+			//close logic
+			if( ((t_in > HA_SECR_INSIDE_TEMP_TRIGGER_U) && (t_out > HA_SECR_INSIDE_TEMP_TRIGGER_U) && (light > HA_SECR_OUT_LIGHT_SENSE_TRIGGER_U)) || (light < HA_SECR_OUT_LIGHT_SENSE_TRIGGER_LL) )
+			{
+				if(cnv_shader.i != N_SHADER_CLOSED_POS)
+				{
+					N_WriteEveryRelevantNode(N_EAST_SHADER, N_SHADER_CLOSED_POS, &node_capabilities_pp, &node_data_pp);
+				}
+			}
+			//open logic
+			else if((t_in < HA_SECR_INSIDE_TEMP_TRIGGER_L) || (light < HA_SECR_OUT_LIGHT_SENSE_TRIGGER_L))
+			{
+				if(cnv_shader.i != N_SHADER_OPEN_POS)
+				{
+					N_WriteEveryRelevantNode(N_EAST_SHADER, N_SHADER_OPEN_POS, &node_capabilities_pp, &node_data_pp);
+				}
+			}
+		}
+
 		{//check if any alarm matches current time, then execute it
-			//TODO make a more robust implementation, so if an sntp update comes and sets the time after the alarm, it won't be skipped
 			uint32_t current_ts = (RTC_Bcd2ToByte(RTC_Time.Hours)*60*60)+(RTC_Bcd2ToByte(RTC_Time.Minutes)*60)+RTC_Bcd2ToByte(RTC_Time.Seconds);
 			int8_t alarm_indx = (-1);//so at the first call it will become zero
 			while(1)
 			{
-				alarm_indx = check_alarm(current_ts, HAalarms, alarm_indx+1);
+				alarm_indx = check_alarm(current_ts, &last_alarm_check, HAalarms, alarm_indx+1);
 				if(alarm_indx == (-1))//no more alarm
 				{
 					break;
@@ -1101,9 +1173,15 @@ static VOID App_RTC_ALARM_A_Thread_Entry(ULONG thread_input)
 				{
 					switch(alarm_indx)
 					{
-						case HA_SHADER_ALARM_MIDDAY:	N_WriteEveryRelevantNode(N_EAST_SHADER, N_SHADER_OPEN_POS, &node_capabilities_pp, &node_data_pp);
+						case HA_SHADER_ALARM_MIDDAY:	if(auto_mode == HA_SECR_M0)
+														{
+															N_WriteEveryRelevantNode(N_EAST_SHADER, N_SHADER_OPEN_POS, &node_capabilities_pp, &node_data_pp);
+														}
 														break;
-						case HA_SHADER_ALARM_EVENING:	N_WriteEveryRelevantNode(N_EAST_SHADER, N_SHADER_CLOSED_POS, &node_capabilities_pp, &node_data_pp);
+						case HA_SHADER_ALARM_EVENING:	if(auto_mode == HA_SECR_M0)
+														{
+															N_WriteEveryRelevantNode(N_EAST_SHADER, N_SHADER_CLOSED_POS, &node_capabilities_pp, &node_data_pp);
+														}
 														break;
 						default: break;
 					}
@@ -1117,8 +1195,8 @@ static VOID App_RTC_ALARM_A_Thread_Entry(ULONG thread_input)
 		//if something happened then turn on the screen for 10s
 		{
 	#ifdef DEBUG
-			printf("%s\n\r", TimS);
-			printf("Server temperature= %f\n\r", HAdata.temperature_server);
+			printf("%s\r\n", TimS);
+			printf("Server temperature= %f\r\n", HAdata.temperature_server);
 	#endif
 			if( (ts < (HAdata.last_action_timestamp+10)))
 			{
@@ -1167,7 +1245,7 @@ UINT ipstr_cleanup(char* dst, char* src)
 		}
 		while(1)
 		{
-			if( ((src[indx_s]<'0') || (src[indx_s]>'9')) && (src[indx_s]!='.') )
+			if( ((src[indx_s]<'0') || (src[indx_s]>'9')) && (src[indx_s]!='.') )//copies while the stuff is number or '.'
 			{
 				return 0;
 			}
@@ -1387,7 +1465,7 @@ VOID http_response_callback(NX_WEB_HTTP_CLIENT *client_ptr, CHAR *field_name, UI
     memmove(name, field_name, field_name_length);//Use case of memcpy is verified.
     memmove(value, field_value, field_value_length);//Use case of memcpy is verified.
 
-    printf("Received https header: \n\rField name: %s (%d bytes)\n\rValue: %s (%d bytes)\n\r--------------\n\r", name, field_name_length, value, field_value_length);
+    printf("Received https header: \r\nField name: %s (%d bytes)\r\nValue: %s (%d bytes)\r\n--------------\r\n", name, field_name_length, value, field_value_length);
 }
 
 /*
@@ -1542,7 +1620,7 @@ static VOID time_update_callback(NX_SNTP_TIME_MESSAGE *time_update_ptr, NX_SNTP_
 {
   rtc_time_update(time_update_ptr, local_time);
 
-  printf("Local time updated from SNTP server\n\r");
+  printf("Local time updated from SNTP server\r\n");
 
   tx_event_flags_set(&SntpFlags, SNTP_UPDATE_EVENT, TX_OR);
 }

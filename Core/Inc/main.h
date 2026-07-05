@@ -70,13 +70,6 @@ typedef struct
 	uint8_t screen_state;
 } HAdata_S;
 
-
-#define HA_ALARM_LEN	2
-#define HA_SHADER_ALARM_MIDDAY	0
-#define HA_SHADER_ALARM_EVENING	1
-
-
-
 /* USER CODE END ET */
 
 /* Exported constants --------------------------------------------------------*/
@@ -86,10 +79,18 @@ typedef struct
 
 /* Exported macro ------------------------------------------------------------*/
 /* USER CODE BEGIN EM */
+#define ENABLE_ERROR_MSGS_ON_UART	1
 #define TIME_ZONE		2//+2 hours to UTC
 #define DAYLIGHTSAVE	1//enable daylightsaving//to disable comment out the define
 
+
 #define TIMESTAMP_STR_BUFF_LEN	30U
+
+#define HA_ALARM_LEN	2
+#define HA_SHADER_ALARM_MIDDAY	0
+#define HA_SHADER_ALARM_EVENING	1
+
+
 /* USER CODE END EM */
 
 /* Exported functions prototypes ---------------------------------------------*/
@@ -105,7 +106,7 @@ int8_t last_sunday(uint8_t year, uint8_t month, time_t* timestamp);
 void SetSmoothCalib(int16_t calv);
 char* StrAllocAndCpy(char* str);
 void init_alarms(uint32_t* HAalarms_F);
-int8_t check_alarm(uint32_t current_time, uint32_t* HAalarms_F, int8_t start_indx);
+int8_t check_alarm(uint32_t current_time, uint32_t* last_ts_check, uint32_t* HAalarms_F, int8_t start_indx);
 
 /* USER CODE END EFP */
 
