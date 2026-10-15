@@ -86,7 +86,6 @@ volatile uint8_t auto_mode = HA_SECR_M0;
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_ETH_Init(void);
-static void MX_I2C2_Init(void);
 static void MX_ICACHE_Init(void);
 static void MX_RNG_Init(void);
 static void MX_RTC_Init(void);
@@ -160,6 +159,10 @@ int main(void)
 	write_text_H(0, 0, "H563ZI", Pixel_on, size_5x8);
 	print_disp_mat();
 
+	//GPIO init writes low level so this is sure low
+	HAL_Delay(100);//make sure the nodes are powered off for a bit
+	HAL_GPIO_WritePin(NODE_PWR_EN_GPIO_Port, NODE_PWR_EN_Pin, GPIO_PIN_SET);
+	HAL_Delay(200);//allow for nodes to boot
 	N_MasterInitNodeNetwork(&node_capabilities_pp, &node_data_pp);
 
 	HAdata.time_update_after_boot_timestamp = NULL;
@@ -318,7 +321,7 @@ static void MX_ETH_Init(void)
   * @param None
   * @retval None
   */
-static void MX_I2C2_Init(void)
+void MX_I2C2_Init(void)
 {
 
   /* USER CODE BEGIN I2C2_Init 0 */
@@ -691,6 +694,9 @@ static void MX_GPIO_Init(void)
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(RS485_DIR_GPIO_Port, RS485_DIR_Pin, GPIO_PIN_RESET);
 
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(NODE_PWR_EN_GPIO_Port, NODE_PWR_EN_Pin, GPIO_PIN_RESET);
+
   /*Configure GPIO pin : USER_BTN_Pin */
   GPIO_InitStruct.Pin = USER_BTN_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING;
@@ -764,6 +770,13 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   GPIO_InitStruct.Alternate = GPIO_AF8_LPUART1;
   HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+
+  /*Configure GPIO pin : NODE_PWR_EN_Pin */
+  GPIO_InitStruct.Pin = NODE_PWR_EN_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(NODE_PWR_EN_GPIO_Port, &GPIO_InitStruct);
 
   /* EXTI interrupt init*/
   HAL_NVIC_SetPriority(EXTI13_IRQn, 0, 0);
@@ -896,8 +909,8 @@ time_t get_local_rtc_time_date(RTC_DateTypeDef* RTC_Date_p,  RTC_TimeTypeDef* RT
 	time_t trigger_timestamp_thisyear_march = 0;
 	time_t trigger_timestamp_thisyear_oct = 0;
 	//get last suday of target month
-	last_sunday(RTC_Bcd2ToByte(RTC_Date_p->Year), 3, &trigger_timestamp_thisyear_march);//1774749600
-	last_sunday(RTC_Bcd2ToByte(RTC_Date_p->Year), 10, &trigger_timestamp_thisyear_oct); //1792897200
+	last_sunday(RTC_Bcd2ToByte(RTC_Date_p->Year), 3, &trigger_timestamp_thisyear_march);
+	last_sunday(RTC_Bcd2ToByte(RTC_Date_p->Year), 10, &trigger_timestamp_thisyear_oct);
 	//adjust time to the exact hour
 	trigger_timestamp_thisyear_march += (2*3600);//+2h
 	trigger_timestamp_thisyear_oct += (3*3600);//+3h

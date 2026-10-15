@@ -677,11 +677,14 @@ static VOID App_UDP_Thread_Entry(ULONG thread_input)
 			{
 				//gather the data
 				char txstr[REFRESH_STR_LEN] = {0};
-				union{float f; uint32_t u;}cnv;
 				UDP_STR_STRUCT udps = {0};
+
+				union{float f; uint32_t u;}cnv;
+				union{uint32_t u; int i;}cnv_shdr;
 
 				udps.txstr_p = txstr;
 				udps.ts_str_p = ts_str;
+				udps.auto_mode = auto_mode;
 
 				N_MasterGetFirstRelevantNodeData(N_OUTSIDE_TEMPERATURE_SENSOR, &cnv.u, &node_capabilities_pp, &node_data_pp);
 				udps.TempOut = cnv.f;
@@ -691,11 +694,8 @@ static VOID App_UDP_Thread_Entry(ULONG thread_input)
 				udps.TempRoom2 = cnv.f;
 				N_MasterGetFirstRelevantNodeData(N_OUTSIDE_LIGHT_SENSOR, &udps.lxout, &node_capabilities_pp, &node_data_pp);
 				N_MasterGetFirstRelevantNodeData(N_INDICATOR_LED, &udps.ledtest, &node_capabilities_pp, &node_data_pp);
-				{
-					union{uint32_t u; int i;}cnv_shdr;
-					N_MasterGetFirstRelevantNodeData(N_EAST_SHADER, &cnv_shdr.u, &node_capabilities_pp, &node_data_pp);
-					udps.shdrpos = cnv_shdr.i;
-				}
+				N_MasterGetFirstRelevantNodeData(N_EAST_SHADER, &cnv_shdr.u, &node_capabilities_pp, &node_data_pp);
+				udps.shdrpos = cnv_shdr.i;
 				N_MasterGetFirstRelevantNodeData(N_LIVING_ROOM_SMALL_LIGHT, &udps.livingroomsmalllight, &node_capabilities_pp, &node_data_pp);
 
 				sec_assemble_udp_str(&udps);
@@ -1219,6 +1219,8 @@ static VOID App_RTC_ALARM_A_Thread_Entry(ULONG thread_input)
 
 		//reset the yellow LED
 		HAL_GPIO_WritePin(YELLOW_LED_GPIO_Port, YELLOW_LED_Pin, GPIO_PIN_RESET);
+		//reset the red LED
+		HAL_GPIO_WritePin(RED_LED_GPIO_Port, RED_LED_Pin, GPIO_PIN_RESET);
 	}
 }
 
@@ -1633,7 +1635,13 @@ static void rtc_time_update(NX_SNTP_TIME_MESSAGE *SNTP_msg, NX_SNTP_TIME *local_
 	RTC_DateTypeDef sdatestructure = {0};
 	RTC_TimeTypeDef stimestructure = {0};
 	struct tm ts;
+	struct tm* tsrp;
 	time_t timestamp = 0;
+
+	if (SNTP_msg == NULL)
+	{
+		return;
+	}
 
 	if(local_time == NULL)//not calling from time update callback
 	{
@@ -1651,13 +1659,19 @@ static void rtc_time_update(NX_SNTP_TIME_MESSAGE *SNTP_msg, NX_SNTP_TIME *local_
 		// T2 receive_time_stamp
 		// T3 transmit_time_stamp
 		// T4 local_time
-		//time_t offset = ((SNTP_msg->receive_time_stamp[0] - SNTP_msg->originate_time_stamp[0]) + (SNTP_msg->transmit_time_stamp[0] - local_time->seconds)) / 2;
-		timestamp = local_time->seconds;// - offset;
+		time_t offset = ((SNTP_msg->receive_time.seconds - SNTP_msg->originate_time.seconds)   + (SNTP_msg->transmit_time.seconds - local_time->seconds)) / 2;
+		timestamp = local_time->seconds;
+		timestamp -= offset;
 		timestamp -= EPOCH_TIME_DIFF;
 	}
 
 	//convert time in yy/mm/dd hh:mm:sec
-	ts = *localtime(&timestamp);
+	tsrp = localtime(&timestamp);
+	if(tsrp == NULL)
+	{
+		return;
+	}
+	ts = *tsrp;
 
 	sdatestructure.Year = (ts.tm_year - 100);
 	sdatestructure.Month = (ts.tm_mon + 1);
@@ -1679,6 +1693,6 @@ static void rtc_time_update(NX_SNTP_TIME_MESSAGE *SNTP_msg, NX_SNTP_TIME *local_
 		Error_Handler();
 	}
 
-	nx_sntp_client_set_local_time(&SntpClient, SNTP_msg->receive_time.seconds, SNTP_msg->receive_time.fraction);
+	nx_sntp_client_set_local_time(&SntpClient, timestamp+EPOCH_TIME_DIFF, SNTP_msg->receive_time.fraction);
 }
 /* USER CODE END 1 */

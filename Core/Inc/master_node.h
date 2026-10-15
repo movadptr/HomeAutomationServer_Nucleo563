@@ -52,6 +52,8 @@
 #define N_CMD_WRITE_ACK			0x0003
 #define N_CMD_GET_CAPABILITIES	0x0004
 
+#define N_CMD_ERROR				0x00ff
+
 //node functions
 #define N_FUNCTION_NONE					0x00
 

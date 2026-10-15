@@ -38,7 +38,7 @@ void print_disp_mat(void)
 		{
 			row[x+1]=disp_mat[y][x];
 		}
-		HAL_I2C_Master_Transmit(&hi2c2, (uint16_t)Disp_Addr, row, pixels_x+1, 1000);
+		HAL_I2C_Master_Transmit(&hi2c2, (uint16_t)Disp_Addr, row, pixels_x+1, 20);
 	}
 }
 
@@ -52,7 +52,7 @@ void delete_RAM(void)
 	for(page=0; page<((pixels_y/8)); page++)
 	{
 		go_to_col_page(0, page);
-		HAL_I2C_Master_Transmit(&hi2c2, (uint16_t)Disp_Addr, row, pixels_x+1, 1000);
+		HAL_I2C_Master_Transmit(&hi2c2, (uint16_t)Disp_Addr, row, pixels_x+1, 20);
 	}
 }
 
@@ -62,7 +62,7 @@ void oled_send_cmd(uint8_t cmd)
 	uint8_t tmp[2] = {0};
 	tmp[0]=Next_Will_Be_Cmd;
 	tmp[1]=cmd;
-	HAL_I2C_Master_Transmit(&hi2c2, (uint16_t)Disp_Addr, tmp, 2, 1000);
+	HAL_I2C_Master_Transmit(&hi2c2, (uint16_t)Disp_Addr, tmp, 2, 20);
 }
 
 void oled_send_data(uint8_t data)
@@ -70,7 +70,7 @@ void oled_send_data(uint8_t data)
 	uint8_t tmp[2] = {0};
 	tmp[0]=Next_Will_Be_Data;
 	tmp[1]=data;
-	HAL_I2C_Master_Transmit(&hi2c2, (uint16_t)Disp_Addr, tmp, 2, 1000);
+	HAL_I2C_Master_Transmit(&hi2c2, (uint16_t)Disp_Addr, tmp, 2, 20);
 }
 #endif //SSD1306_STM32_HAL
 

@@ -332,6 +332,7 @@ void N_UART_Transmit(uint16_t* txdata, uint8_t len)
 			__NOP();
 		}
 	}
+	HAL_Delay(1);
 	LL_GPIO_ResetOutputPin(RS485_DIR_GPIO_Port, RS485_DIR_Pin);//set RS485 transceiver to rx mode
 
 	uart_state = UART_READY;

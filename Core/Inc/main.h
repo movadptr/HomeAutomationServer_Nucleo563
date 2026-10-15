@@ -51,7 +51,7 @@ extern "C" {
 #include "tx_port.h"
 
 #include "LM71_SPI_temp_sensor.h"
-#include <SSD1306_Oled.h>
+#include "SSD1306_Oled.h"
 #include "Fonts_and_bitmaps_FLASH.h"
 #include "disp_fgv.h"
 #include "master_node.h"
@@ -94,6 +94,8 @@ typedef struct
 /* USER CODE END EM */
 
 /* Exported functions prototypes ---------------------------------------------*/
+void MX_I2C2_Init(void);
+
 void Error_Handler(void);
 
 /* USER CODE BEGIN EFP */
@@ -182,6 +184,8 @@ int8_t check_alarm(uint32_t current_time, uint32_t* last_ts_check, uint32_t* HAa
 #define ARD_D1_TX_GPIO_Port GPIOB
 #define ARD_D0_RX_Pin GPIO_PIN_7
 #define ARD_D0_RX_GPIO_Port GPIOB
+#define NODE_PWR_EN_Pin GPIO_PIN_0
+#define NODE_PWR_EN_GPIO_Port GPIOE
 
 /* USER CODE BEGIN Private defines */
 

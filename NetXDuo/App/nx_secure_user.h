@@ -316,9 +316,7 @@
 */
 
 /* This macro must be defined to enable DTLS logic in NetX Secure. */
-/*
 #define NX_SECURE_ENABLE_DTLS
-*/
 
 /* Defined, this option removes the basic NetX Secure error checking.
    It is typically used after the application has been debugged. */
