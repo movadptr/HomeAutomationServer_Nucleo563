@@ -96,6 +96,7 @@ extern TX_MUTEX uart2_mutex;
 
 uint32_t HAalarms[HA_ALARM_LEN] = {0};
 uint32_t last_alarm_check = 0;
+TDS_S main_TDS_S = {0};//centralized time variable, only written in get_local_rtc_time_date()
 extern volatile uint8_t auto_mode;
 
 volatile uint8_t https_trigger_presc = 0;
@@ -132,7 +133,7 @@ VOID http_response_callback(NX_WEB_HTTP_CLIENT *client_ptr, CHAR *field_name, UI
 static UINT kiss_of_death_handler(NX_SNTP_CLIENT *client_ptr, UINT KOD_code);
 static UINT dns_create(NX_DNS *dns_ptr);
 static void rtc_time_update(NX_SNTP_TIME_MESSAGE *SNTP_msg, NX_SNTP_TIME *local_time);
-static VOID time_update_callback(NX_SNTP_TIME_MESSAGE *time_update_ptr, NX_SNTP_TIME *local_time);
+static VOID time_update_callback(NX_SNTP_TIME_MESSAGE *time_update_ptr, NX_SNTP_TIME *new_local_time);
 
 int32_t mypow10(int32_t exponent);
 ULONG StrIp2Ulong(char* ipstr);
@@ -612,11 +613,6 @@ static VOID App_UDP_Thread_Entry(ULONG thread_input)
   ULONG source_ip_address;
   NX_PACKET *data_packet;
 
-  RTC_DateTypeDef RTC_Date = {0};
-  RTC_TimeTypeDef RTC_Time = {0};
-  char ts_str[TIMESTAMP_STR_BUFF_LEN]={0};
-  time_t ts_data;
-
   UNUSED(thread_input);
 
   //create the UDP socket
@@ -644,12 +640,6 @@ static VOID App_UDP_Thread_Entry(ULONG thread_input)
     TX_MEMSET(data_buffer, '\0', sizeof(data_buffer));
     ret = nx_udp_socket_receive(&UDPSocket, &data_packet, 1000);//wait for data for 1 sec
 
-    //get time  date data from rtc
-	HAL_RTC_GetTime(&RtcHandle,&RTC_Time,RTC_FORMAT_BCD);
-	HAL_RTC_GetDate(&RtcHandle,&RTC_Date,RTC_FORMAT_BCD);
-	//store time data in different ways
-	ts_data =  get_local_rtc_time_date(&RTC_Date, &RTC_Time, ts_str);
-
 	if(time_update_after_boot_flag == 1)
 	{
 		time_update_after_boot_flag = 2;
@@ -658,8 +648,8 @@ static VOID App_UDP_Thread_Entry(ULONG thread_input)
 			free(HAdata.time_update_after_boot_timestamp);
 			HAdata.time_update_after_boot_timestamp = NULL;
 		}
-		HAdata.time_update_after_boot_timestamp = StrAllocAndCpy(ts_str);
-		HAdata.last_action_timestamp = ts_data;
+		HAdata.time_update_after_boot_timestamp = StrAllocAndCpy(main_TDS_S.Time_str);
+		HAdata.last_action_timestamp = main_TDS_S.timestamp;
 	}
 
     if (ret == NX_SUCCESS)
@@ -668,7 +658,7 @@ static VOID App_UDP_Thread_Entry(ULONG thread_input)
 		nx_udp_source_extract(data_packet, &source_ip_address, &source_port);//get info about the client address and port
 		PRINT_DATA(source_ip_address, source_port, data_buffer);//print the client address, the remote port and the received data
 
-		HAdata.last_action_timestamp = ts_data;
+		HAdata.last_action_timestamp = main_TDS_S.timestamp;
 
 		while(1)
 		{
@@ -683,7 +673,7 @@ static VOID App_UDP_Thread_Entry(ULONG thread_input)
 				union{uint32_t u; int i;}cnv_shdr;
 
 				udps.txstr_p = txstr;
-				udps.ts_str_p = ts_str;
+				udps.ts_str_p = main_TDS_S.Time_str;
 				udps.auto_mode = auto_mode;
 
 				N_MasterGetFirstRelevantNodeData(N_OUTSIDE_TEMPERATURE_SENSOR, &cnv.u, &node_capabilities_pp, &node_data_pp);
@@ -736,7 +726,7 @@ static VOID App_UDP_Thread_Entry(ULONG thread_input)
 				union{uint32_t u; int32_t i;}cnv;
 
 				cnv.i = atoi((const char*)data_buffer+HA_SECR_STR4_LEN);//convert pos from string to num
-				if((cnv.i<=100)&&(cnv.i>=(-100)))
+				if((cnv.i<=N_SHADER_CLOSED_POS)&&(cnv.i>=(-N_SHADER_CLOSED_POS)))
 				{
 					N_WriteEveryRelevantNode(N_EAST_SHADER, cnv.u, &node_capabilities_pp, &node_data_pp);
 				}
@@ -838,19 +828,11 @@ static VOID App_HTTPS_Thread_Entry(ULONG thread_input)
 	UINT status = NX_SUCCESS;
 	ULONG StoredIpAddress = 0;
 	char* public_ip_str;
-	RTC_DateTypeDef RTC_Date = {0};
-	RTC_TimeTypeDef RTC_Time = {0};
-	char tmps[TIMESTAMP_STR_BUFF_LEN]={0};
 
 	while(1)
 	{
 		//suspend thread and wait for semaphore put
 		tx_semaphore_get(&HTTPSSemaphore, NX_WAIT_FOREVER);
-
-		//get time date data from rtc
-		HAL_RTC_GetTime(&RtcHandle,&RTC_Time,RTC_FORMAT_BCD);
-		HAL_RTC_GetDate(&RtcHandle,&RTC_Date,RTC_FORMAT_BCD);
-		get_local_rtc_time_date(&RTC_Date, &RTC_Time, tmps);
 
 		//get public IP
 		{
@@ -1005,7 +987,7 @@ static VOID App_HTTPS_Thread_Entry(ULONG thread_input)
 			//process
 			//no response expected from patch request
 			//save update time
-			strncpy(HAdata.ip_change_timestamp, tmps, TIMESTAMP_STR_BUFF_LEN);
+			strncpy(HAdata.ip_change_timestamp, main_TDS_S.Time_str, TIMESTAMP_STR_BUFF_LEN);
 
 			//cleanup
 			free(patch_ip_str);
@@ -1045,7 +1027,7 @@ static VOID App_HTTPS_Thread_Entry(ULONG thread_input)
 				input_data.resource = StrAllocAndCpy(HA_SECR_STR10);
 				if(input_data.resource == NULL)	{ Error_Handler();}
 				ULONG part1 = strlen(HA_SECR_STR11);
-				ULONG part2 = strlen(tmps);
+				ULONG part2 = TIMESTAMP_STR_BUFF_LEN;
 				ULONG part3 = strlen(HA_SECR_STR12);
 				ULONG part4 = strlen(state_str);
 				ULONG part5 = (strlen(HA_SECR_STR8) + 1);
@@ -1053,7 +1035,7 @@ static VOID App_HTTPS_Thread_Entry(ULONG thread_input)
 				input_data.resource_content = calloc(part1+part2+part3+part4+part5, 1);
 				if(input_data.resource_content == NULL)	{ Error_Handler();}
 				strcpy(input_data.resource_content, HA_SECR_STR11);
-				strcpy(input_data.resource_content+part1, tmps);
+				strcpy(input_data.resource_content+part1, main_TDS_S.Time_str);
 				strcpy(input_data.resource_content+part1+part2, HA_SECR_STR12);
 				strcpy(input_data.resource_content+part1+part2+part3, state_str);
 				strcpy(input_data.resource_content+part1+part2+part3+part4, HA_SECR_STR8);
@@ -1099,11 +1081,6 @@ static VOID App_RTC_ALARM_A_Thread_Entry(ULONG thread_input)
 {
 	UNUSED(thread_input);
 
-	RTC_DateTypeDef RTC_Date = {0};
-	RTC_TimeTypeDef RTC_Time = {0};
-	time_t ts = 0;
-	char TimS[TIMESTAMP_STR_BUFF_LEN] = {0};
-
 	init_alarms(HAalarms);
 
 	while(1)
@@ -1111,11 +1088,7 @@ static VOID App_RTC_ALARM_A_Thread_Entry(ULONG thread_input)
 		//suspend thread and wait for semaphore put
 		tx_semaphore_get(&RTCALARMASemaphore, NX_WAIT_FOREVER);
 
-		//get time  date data from rtc
-		HAL_RTC_GetTime(&RtcHandle,&RTC_Time,RTC_FORMAT_BCD);
-		HAL_RTC_GetDate(&RtcHandle,&RTC_Date,RTC_FORMAT_BCD);
-		//convert to local time
-		ts = get_local_rtc_time_date(&RTC_Date, &RTC_Time, TimS);
+		get_local_rtc_time_date(&main_TDS_S);
 
 		https_trigger_presc++;
 		if(https_trigger_presc >= HTTPS_TRIG_PRESC_CMP)
@@ -1127,7 +1100,7 @@ static VOID App_RTC_ALARM_A_Thread_Entry(ULONG thread_input)
 			}else{}
 		}else{}
 
-		if((RTC_Time.Seconds == 0) && (auto_mode == HA_SECR_M1)) //in every minute
+		if((main_TDS_S.RTC_Time.Seconds == 0) && (auto_mode == HA_SECR_M1)) //in every minute
 		{
 			union{float f; uint32_t u;}cnv_temp;
 			float t_in = 0, t_out = 0;
@@ -1160,7 +1133,7 @@ static VOID App_RTC_ALARM_A_Thread_Entry(ULONG thread_input)
 		}
 
 		{//check if any alarm matches current time, then execute it
-			uint32_t current_ts = (RTC_Bcd2ToByte(RTC_Time.Hours)*60*60)+(RTC_Bcd2ToByte(RTC_Time.Minutes)*60)+RTC_Bcd2ToByte(RTC_Time.Seconds);
+			uint32_t current_ts = (RTC_Bcd2ToByte(main_TDS_S.RTC_Time.Hours)*60*60)+(RTC_Bcd2ToByte(main_TDS_S.RTC_Time.Minutes)*60)+RTC_Bcd2ToByte(main_TDS_S.RTC_Time.Seconds);
 			int8_t alarm_indx = (-1);//so at the first call it will become zero
 			while(1)
 			{
@@ -1195,17 +1168,17 @@ static VOID App_RTC_ALARM_A_Thread_Entry(ULONG thread_input)
 		//if something happened then turn on the screen for 10s
 		{
 	#ifdef DEBUG
-			printf("%s\r\n", TimS);
+			printf("%s\r\n", main_TDS_S.Time_str);
 			printf("Server temperature= %f\r\n", HAdata.temperature_server);
 	#endif
-			if( (ts < (HAdata.last_action_timestamp+10)))
+			if( (main_TDS_S.timestamp < (HAdata.last_action_timestamp+10)))
 			{
 				if(HAdata.screen_state == 0)
 				{
 					HAdata.screen_state = 1;
 					oled_send_cmd(CMD_Set_Disp_ON);
 				}
-				update_screen(TimS);//update the small oled
+				update_screen(main_TDS_S.Time_str);//update the small oled
 			}
 			else
 			{
@@ -1618,9 +1591,9 @@ static UINT kiss_of_death_handler(NX_SNTP_CLIENT *client_ptr, UINT KOD_code)
 /*
  * This application defined handler for notifying SNTP time update event.
  */
-static VOID time_update_callback(NX_SNTP_TIME_MESSAGE *time_update_ptr, NX_SNTP_TIME *local_time)
+static VOID time_update_callback(NX_SNTP_TIME_MESSAGE *time_update_ptr, NX_SNTP_TIME *new_local_time)
 {
-  rtc_time_update(time_update_ptr, local_time);
+  rtc_time_update(time_update_ptr, new_local_time);
 
   printf("Local time updated from SNTP server\r\n");
 
@@ -1630,7 +1603,7 @@ static VOID time_update_callback(NX_SNTP_TIME_MESSAGE *time_update_ptr, NX_SNTP_
 /*
  * This application updates Time from SNTP to STM32 RTC
  */
-static void rtc_time_update(NX_SNTP_TIME_MESSAGE *SNTP_msg, NX_SNTP_TIME *local_time)
+static void rtc_time_update(NX_SNTP_TIME_MESSAGE *SNTP_msg, NX_SNTP_TIME *new_local_time)
 {
 	RTC_DateTypeDef sdatestructure = {0};
 	RTC_TimeTypeDef stimestructure = {0};
@@ -1643,7 +1616,7 @@ static void rtc_time_update(NX_SNTP_TIME_MESSAGE *SNTP_msg, NX_SNTP_TIME *local_
 		return;
 	}
 
-	if(local_time == NULL)//not calling from time update callback
+	if(new_local_time == NULL)//not calling from time update callback
 	{
 		/* convert SNTP time (seconds since 01-01-1900 to 01-01-1970)
 		EPOCH_TIME_DIFF is equivalent to 70 years in sec
@@ -1654,14 +1627,7 @@ static void rtc_time_update(NX_SNTP_TIME_MESSAGE *SNTP_msg, NX_SNTP_TIME *local_
 	}
 	else //calling from time update callback
 	{
-		//Time difference between Device A(client) and Device B(server): Offset = ((T2 – T1) + (T3 – T4)) / 2
-		// T1 originate_time_stamp
-		// T2 receive_time_stamp
-		// T3 transmit_time_stamp
-		// T4 local_time
-		time_t offset = ((SNTP_msg->receive_time.seconds - SNTP_msg->originate_time.seconds)   + (SNTP_msg->transmit_time.seconds - local_time->seconds)) / 2;
-		timestamp = local_time->seconds;
-		timestamp -= offset;
+		timestamp = new_local_time->seconds;
 		timestamp -= EPOCH_TIME_DIFF;
 	}
 
@@ -1693,6 +1659,6 @@ static void rtc_time_update(NX_SNTP_TIME_MESSAGE *SNTP_msg, NX_SNTP_TIME *local_
 		Error_Handler();
 	}
 
-	nx_sntp_client_set_local_time(&SntpClient, timestamp+EPOCH_TIME_DIFF, SNTP_msg->receive_time.fraction);
+	get_local_rtc_time_date(&main_TDS_S);
 }
 /* USER CODE END 1 */

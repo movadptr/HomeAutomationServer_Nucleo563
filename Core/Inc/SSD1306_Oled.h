@@ -11,8 +11,10 @@
 /////////////////////////////////////////////////////////
 //SET SCREEN SIZE
 //in horiontal orientation
-#define pixels_x	128
-#define pixels_y	32
+#define pixels_x		128U
+#define pixels_y		32U
+#define display_pages	(pixels_y/8)
+#define disp_ramsize	(pixels_x*display_pages)
 
 //SET HARDWARE
 //#define HW_SSD1306_64X48_WEMOS_OLED

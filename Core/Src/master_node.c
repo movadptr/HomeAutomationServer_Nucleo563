@@ -216,7 +216,7 @@ void N_MasterRefreshAllNodeData(volatile uint16_t*** capabilities_ppp, volatile 
 	tx_mutex_put(&uart2_mutex);
 }
 
-void N_MasterInitNodeNetwork(volatile uint16_t*** capabilitiesf_ppp, volatile uint32_t*** node_data_ppp)
+uint8_t N_MasterInitNodeNetwork(volatile uint16_t*** capabilitiesf_ppp, volatile uint32_t*** node_data_ppp)
 {
 	//no mutex, called before rtos init
 
@@ -225,6 +225,7 @@ void N_MasterInitNodeNetwork(volatile uint16_t*** capabilitiesf_ppp, volatile ui
 	uint16_t txdata[5] = {N_ADDR, 5, N_CMD_GET_CAPABILITIES, 0x0000/*dummy tmp CRC val*/, N_IDLE_CHAR};
 	uint16_t rxdata[N_MAX_RX_BUFF];
 	uint8_t rxlen = 0;
+	uint8_t err = 0;
 
 	//allocate mem for capabilities
 	*capabilitiesf_ppp = (volatile uint16_t**)calloc(N_NODE_AMOUNT, sizeof(volatile uint16_t*));
@@ -242,8 +243,13 @@ void N_MasterInitNodeNetwork(volatile uint16_t*** capabilitiesf_ppp, volatile ui
 		{
 			N_MasterStoreCapabilities(rxdata, rxlen, capabilitiesf_ppp, addr, node_data_ppp);
 		}
+		else
+		{
+			err++;
+		}
 		addr++;
 	}
+	return err;
 }
 
 int8_t N_UART_transmit_receive_r(uint16_t* txdata, uint8_t txlen, uint16_t* rxdata, uint8_t* rxlen)
@@ -332,7 +338,6 @@ void N_UART_Transmit(uint16_t* txdata, uint8_t len)
 			__NOP();
 		}
 	}
-	HAL_Delay(1);
 	LL_GPIO_ResetOutputPin(RS485_DIR_GPIO_Port, RS485_DIR_Pin);//set RS485 transceiver to rx mode
 
 	uart_state = UART_READY;

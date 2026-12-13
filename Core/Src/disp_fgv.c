@@ -11,6 +11,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include <string.h>
 #include "disp_fgv.h"
 #include "Fonts_and_bitmaps_FLASH.h"
 #include "SSD1306_Oled.h"
@@ -18,7 +19,7 @@
 extern constant uint8_t _5x8chars[450];
 extern constant uint8_t _10x16chars[1800];
 
-uint8_t disp_mat[pixels_y/8][pixels_x]={0x00};
+uint8_t disp_mat[display_pages][pixels_x]={0x00};
 uint16_t firstcharbyte=0;
 uint8_t charwidth=0;
 
@@ -821,7 +822,7 @@ void setpixel(uint8_t x, uint8_t y, uint8_t Pixel_status)
 	if((y<pixels_y)&&(x<pixels_x))
 	{
 		uint8_t page=0,dotinpage=0;
-		page=((pixels_y/8)-1)-(y/8);
+		page=(display_pages-1)-(y/8);
 		dotinpage=(0x80>>(y%8));
 		if(Pixel_status == Pixel_on)
 		{
@@ -839,14 +840,7 @@ void setpixel(uint8_t x, uint8_t y, uint8_t Pixel_status)
 
 void delete_disp_mat(void)
 {
-	uint8_t x=0,y=0;
-	for(y=0; y<(pixels_y/8); y++)
-	{
-		for(x=0; x<pixels_x; x++)
-		{
-			disp_mat[y][x]=0;
-		}
-	}
+	memset((void*)disp_mat, 0x00, disp_ramsize);
 }
 
 #endif //DISP_FGV_C_

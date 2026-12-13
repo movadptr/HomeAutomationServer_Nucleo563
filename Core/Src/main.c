@@ -72,6 +72,7 @@ SPI_HandleTypeDef hspi5;
 /* USER CODE BEGIN PV */
 
 volatile HAdata_S HAdata = {0};
+extern volatile TDS_S main_TDS_S;
 
 extern volatile uint16_t** node_capabilities_pp;
 extern volatile uint32_t** node_data_pp;
@@ -110,6 +111,7 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
+	uint8_t ret = 0;
 #ifdef DEBUG
 	//fill_stack_heap_w_pattern();
 #endif//DEBUG
@@ -162,8 +164,16 @@ int main(void)
 	//GPIO init writes low level so this is sure low
 	HAL_Delay(100);//make sure the nodes are powered off for a bit
 	HAL_GPIO_WritePin(NODE_PWR_EN_GPIO_Port, NODE_PWR_EN_Pin, GPIO_PIN_SET);
-	HAL_Delay(200);//allow for nodes to boot
-	N_MasterInitNodeNetwork(&node_capabilities_pp, &node_data_pp);
+	HAL_Delay(200);//allow for nodes to boot (probably a bit overkill)
+	ret = N_MasterInitNodeNetwork(&node_capabilities_pp, &node_data_pp);
+#if ENABLE_ERROR_MSGS_ON_UART
+	if(ret != 0)
+	{
+		printf("#ERROR %i/%i nodes failed to report capabilities, system reset", ret, N_NODE_AMOUNT);
+		HAL_Delay(1000);
+		Error_Handler();
+	}
+#endif
 
 	HAdata.time_update_after_boot_timestamp = NULL;
 
@@ -634,7 +644,7 @@ static void MX_USART2_UART_Init(void)
   LL_GPIO_Init(GPIOD, &GPIO_InitStruct);
 
   /* USART2 interrupt Init */
-  NVIC_SetPriority(USART2_IRQn, NVIC_EncodePriority(NVIC_GetPriorityGrouping(),0, 0));
+  NVIC_SetPriority(USART2_IRQn, NVIC_EncodePriority(NVIC_GetPriorityGrouping(),2, 0));
   NVIC_EnableIRQ(USART2_IRQn);
 
   /* USER CODE BEGIN USART2_Init 1 */
@@ -805,13 +815,7 @@ void HAL_GPIO_EXTI_Rising_Callback(uint16_t GPIO_Pin)
 {
 	if(GPIO_Pin == USER_BTN_Pin)
 	{
-		RTC_DateTypeDef RTC_Date = {0};
-		RTC_TimeTypeDef RTC_Time = {0};
-		//get time  date data from rtc
-		HAL_RTC_GetTime(&hrtc,&RTC_Time,RTC_FORMAT_BCD);
-		HAL_RTC_GetDate(&hrtc,&RTC_Date,RTC_FORMAT_BCD);
-		//store adjusted timestamp
-		HAdata.last_action_timestamp =  get_local_rtc_time_date(&RTC_Date, &RTC_Time, NULL);
+		HAdata.last_action_timestamp =  main_TDS_S.timestamp;
 	}
 }
 
@@ -893,64 +897,61 @@ void SetSmoothCalib(int16_t calv)
 // this fn deals with time zone and daylightsave
 // if tmps block is provided then it produces a text representation into it
 // returns an adjusted timestamp
-time_t get_local_rtc_time_date(RTC_DateTypeDef* RTC_Date_p,  RTC_TimeTypeDef* RTC_Time_p, char* tmps)
+void get_local_rtc_time_date(TDS_S *main_TDS_S_f)
 {
-	time_t timestamp = 0;
+	//get time  date data from rtc
+	HAL_RTC_GetTime(&hrtc, &main_TDS_S_f->RTC_Time, RTC_FORMAT_BCD);
+	HAL_RTC_GetDate(&hrtc, &main_TDS_S_f->RTC_Date, RTC_FORMAT_BCD);
 
 #if (TIME_ZONE | DAYLIGHTSAVE)
 	//convert rtc struct to timestramp, to be able to easily work on
-	timestamp = RTCDateTime2timestamp(RTC_Date_p, RTC_Time_p);
+	main_TDS_S_f->timestamp = RTCDateTime2timestamp(&main_TDS_S_f->RTC_Date, &main_TDS_S_f->RTC_Time);
 
 #ifdef	TIME_ZONE //adding x hour to display local time
-  	timestamp += (TIME_ZONE*3600UL);
+	main_TDS_S_f->timestamp += (TIME_ZONE*3600UL);
 #endif//TIME_ZONE
 
 #ifdef DAYLIGHTSAVE
 	time_t trigger_timestamp_thisyear_march = 0;
 	time_t trigger_timestamp_thisyear_oct = 0;
 	//get last suday of target month
-	last_sunday(RTC_Bcd2ToByte(RTC_Date_p->Year), 3, &trigger_timestamp_thisyear_march);
-	last_sunday(RTC_Bcd2ToByte(RTC_Date_p->Year), 10, &trigger_timestamp_thisyear_oct);
+	last_sunday(RTC_Bcd2ToByte(main_TDS_S_f->RTC_Date.Year), 3, &trigger_timestamp_thisyear_march);
+	last_sunday(RTC_Bcd2ToByte(main_TDS_S_f->RTC_Date.Year), 10, &trigger_timestamp_thisyear_oct);
 	//adjust time to the exact hour
 	trigger_timestamp_thisyear_march += (2*3600);//+2h
 	trigger_timestamp_thisyear_oct += (3*3600);//+3h
 
-	if((timestamp <= trigger_timestamp_thisyear_march) || (timestamp >= trigger_timestamp_thisyear_oct))
+	if((main_TDS_S_f->timestamp <= trigger_timestamp_thisyear_march) || (main_TDS_S_f->timestamp >= trigger_timestamp_thisyear_oct))
 	{
-		timestamp -= 3600;
+		main_TDS_S_f->timestamp -= 3600;
 	}
 #endif//DAYLIGHTSAVE
 	//convert the ts back to rtc date time struct
-	timestamp2RTCDateTime(timestamp, RTC_Date_p, RTC_Time_p);
+	timestamp2RTCDateTime(main_TDS_S_f->timestamp, &main_TDS_S_f->RTC_Date, &main_TDS_S_f->RTC_Time);
 #endif//(TIME_ZONE | DAYLIGHTSAVE)
 
 	//convert BCD values to string (still better than sprintf)
-	if(tmps != NULL)
-	{
-		tmps[0] = '2';
-		tmps[1] = '0';
-		tmps[2] = ((RTC_Date_p->Year&0xf0)>>4)+'0';
-		tmps[3] = (RTC_Date_p->Year&0x0f)+'0';
-		tmps[4] = '.';
-		tmps[5] = ((RTC_Date_p->Month&0xf0)>>4)+'0';
-		tmps[6] = (RTC_Date_p->Month&0x0f)+'0';
-		tmps[7] = '.';
-		tmps[8] = ((RTC_Date_p->Date&0xf0)>>4)+'0';
-		tmps[9] = (RTC_Date_p->Date&0x0f)+'0';
-		tmps[10] = ' ';
-		tmps[11] = ' ';
-		tmps[12] = ((RTC_Time_p->Hours&0xf0)>>4)+'0';
-		tmps[13] = (RTC_Time_p->Hours&0x0f)+'0';
-		tmps[14] = ':';
-		tmps[15] = ((RTC_Time_p->Minutes&0xf0)>>4)+'0';
-		tmps[16] = (RTC_Time_p->Minutes&0x0f)+'0';
-		tmps[17] = ':';
-		tmps[18] = ((RTC_Time_p->Seconds&0xf0)>>4)+'0';
-		tmps[19] = (RTC_Time_p->Seconds&0x0f)+'0';
-		tmps[20] = 0;
-	}
-
-	return timestamp;
+	main_TDS_S_f->Time_str[0] = '2';
+	main_TDS_S_f->Time_str[1] = '0';
+	main_TDS_S_f->Time_str[2] = ((main_TDS_S_f->RTC_Date.Year&0xf0)>>4)+'0';
+	main_TDS_S_f->Time_str[3] = (main_TDS_S_f->RTC_Date.Year&0x0f)+'0';
+	main_TDS_S_f->Time_str[4] = '.';
+	main_TDS_S_f->Time_str[5] = ((main_TDS_S_f->RTC_Date.Month&0xf0)>>4)+'0';
+	main_TDS_S_f->Time_str[6] = (main_TDS_S_f->RTC_Date.Month&0x0f)+'0';
+	main_TDS_S_f->Time_str[7] = '.';
+	main_TDS_S_f->Time_str[8] = ((main_TDS_S_f->RTC_Date.Date&0xf0)>>4)+'0';
+	main_TDS_S_f->Time_str[9] = (main_TDS_S_f->RTC_Date.Date&0x0f)+'0';
+	main_TDS_S_f->Time_str[10] = ' ';
+	main_TDS_S_f->Time_str[11] = ' ';
+	main_TDS_S_f->Time_str[12] = ((main_TDS_S_f->RTC_Time.Hours&0xf0)>>4)+'0';
+	main_TDS_S_f->Time_str[13] = (main_TDS_S_f->RTC_Time.Hours&0x0f)+'0';
+	main_TDS_S_f->Time_str[14] = ':';
+	main_TDS_S_f->Time_str[15] = ((main_TDS_S_f->RTC_Time.Minutes&0xf0)>>4)+'0';
+	main_TDS_S_f->Time_str[16] = (main_TDS_S_f->RTC_Time.Minutes&0x0f)+'0';
+	main_TDS_S_f->Time_str[17] = ':';
+	main_TDS_S_f->Time_str[18] = ((main_TDS_S_f->RTC_Time.Seconds&0xf0)>>4)+'0';
+	main_TDS_S_f->Time_str[19] = (main_TDS_S_f->RTC_Time.Seconds&0x0f)+'0';
+	main_TDS_S_f->Time_str[20] = 0;
 }
 
 int8_t last_sunday(uint8_t year, uint8_t month, time_t* timestamp)

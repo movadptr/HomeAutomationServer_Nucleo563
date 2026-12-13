@@ -61,14 +61,6 @@ extern "C" {
 
 /* Exported types ------------------------------------------------------------*/
 /* USER CODE BEGIN ET */
-typedef struct
-{
-	float temperature_server;
-	time_t last_action_timestamp;
-	char* time_update_after_boot_timestamp;
-	char ip_change_timestamp[30];
-	uint8_t screen_state;
-} HAdata_S;
 
 /* USER CODE END ET */
 
@@ -84,13 +76,29 @@ typedef struct
 #define DAYLIGHTSAVE	1//enable daylightsaving//to disable comment out the define
 
 
-#define TIMESTAMP_STR_BUFF_LEN	30U
+#define TIMESTAMP_STR_BUFF_LEN	21U
 
 #define HA_ALARM_LEN	2
 #define HA_SHADER_ALARM_MIDDAY	0
 #define HA_SHADER_ALARM_EVENING	1
 
+typedef struct
+{
+	float temperature_server;
+	time_t last_action_timestamp;
+	char* time_update_after_boot_timestamp;
+	char ip_change_timestamp[30];
+	uint8_t screen_state;
+} HAdata_S;
 
+//time, date, string struct
+typedef struct
+{
+	RTC_DateTypeDef RTC_Date;
+	RTC_TimeTypeDef RTC_Time;
+	char Time_str[TIMESTAMP_STR_BUFF_LEN];
+	time_t timestamp;
+}TDS_S;
 /* USER CODE END EM */
 
 /* Exported functions prototypes ---------------------------------------------*/
@@ -103,7 +111,7 @@ void update_screen(char* tmpTimS);
 void timestamp2RTCDateTime(time_t timestamp, RTC_DateTypeDef *RD, RTC_TimeTypeDef *RT);
 time_t RTCDateTime2timestamp_(uint8_t year, uint8_t month, uint8_t day, uint8_t hour, uint8_t min, uint8_t sec);
 time_t RTCDateTime2timestamp(RTC_DateTypeDef *RD, RTC_TimeTypeDef *RT);
-time_t get_local_rtc_time_date(RTC_DateTypeDef* RTC_Date_p,  RTC_TimeTypeDef* RTC_Time_p, char* tmps);
+void get_local_rtc_time_date(TDS_S *main_TDS_S_f);
 int8_t last_sunday(uint8_t year, uint8_t month, time_t* timestamp);
 void SetSmoothCalib(int16_t calv);
 char* StrAllocAndCpy(char* str);

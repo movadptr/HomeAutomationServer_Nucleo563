@@ -17,7 +17,7 @@
 #define I2C_READ	0x01
 #endif
 
-extern volatile uint8_t disp_mat[pixels_y/8][pixels_x];
+extern volatile uint8_t disp_mat[display_pages][pixels_x];
 
 
 #ifdef SSD1306_STM32_HAL
@@ -26,43 +26,25 @@ extern I2C_HandleTypeDef hi2c2;
 
 void print_disp_mat(void)
 {
-	volatile uint8_t x=0, y=0;
-	uint8_t row[pixels_x+1];
-
-	row[0]=Next_Will_Be_Data;
-
-	for(y=0; y<(pixels_y/8); y++)
-	{
-		go_to_col_page(0, y);
-		for(x=0; x<pixels_x; x++)
-		{
-			row[x+1]=disp_mat[y][x];
-		}
-		HAL_I2C_Master_Transmit(&hi2c2, (uint16_t)Disp_Addr, row, pixels_x+1, 20);
-	}
+	uint8_t tmp[disp_ramsize+1] = {0};
+	tmp[0]=Next_Will_Be_Data;
+	memcpy((void *__restrict)(tmp+1), (const void *__restrict)disp_mat, disp_ramsize);//in c everything is a 1 dimensional array
+	HAL_I2C_Master_Transmit(&hi2c2, (uint16_t)Disp_Addr, tmp, disp_ramsize+1, 100);
 }
 
 void delete_RAM(void)
 {
-	volatile uint8_t page=0;
-	uint8_t row[pixels_x+1];
-
-	row[0]=Next_Will_Be_Data;
-
-	for(page=0; page<((pixels_y/8)); page++)
-	{
-		go_to_col_page(0, page);
-		HAL_I2C_Master_Transmit(&hi2c2, (uint16_t)Disp_Addr, row, pixels_x+1, 20);
-	}
+	uint8_t tmp[disp_ramsize+1] = {0};
+	tmp[0]=Next_Will_Be_Data;
+	HAL_I2C_Master_Transmit(&hi2c2, (uint16_t)Disp_Addr, tmp, disp_ramsize+1, 100);
 }
 
 void oled_send_cmd(uint8_t cmd)
 {
-
 	uint8_t tmp[2] = {0};
 	tmp[0]=Next_Will_Be_Cmd;
 	tmp[1]=cmd;
-	HAL_I2C_Master_Transmit(&hi2c2, (uint16_t)Disp_Addr, tmp, 2, 20);
+	HAL_I2C_Master_Transmit(&hi2c2, (uint16_t)Disp_Addr, tmp, 2, 100);
 }
 
 void oled_send_data(uint8_t data)
@@ -70,7 +52,7 @@ void oled_send_data(uint8_t data)
 	uint8_t tmp[2] = {0};
 	tmp[0]=Next_Will_Be_Data;
 	tmp[1]=data;
-	HAL_I2C_Master_Transmit(&hi2c2, (uint16_t)Disp_Addr, tmp, 2, 20);
+	HAL_I2C_Master_Transmit(&hi2c2, (uint16_t)Disp_Addr, tmp, 2, 100);
 }
 #endif //SSD1306_STM32_HAL
 
@@ -82,11 +64,11 @@ void oled_send_data(uint8_t data)
 #ifdef HW_SSD1306_64X48_WEMOS_OLED
 void go_to_col_page(uint8_t x, uint8_t y)
 {
-	if(y < (pixels_y/8))
+	if(y < display_pages)
 	{
 		oled_send_cmd(CMD_Set_Page_Address);
 		oled_send_cmd(y);
-		oled_send_cmd((pixels_y/8)-1);
+		oled_send_cmd(display_pages-1);
 	}	else{}
 	if(x < pixels_x)
 	{
@@ -98,11 +80,11 @@ void go_to_col_page(uint8_t x, uint8_t y)
 #else
 void go_to_col_page(uint8_t x, uint8_t y)
 {
-	if(y < (pixels_y/8))
+	if(y < display_pages)
 	{
 		oled_send_cmd(CMD_Set_Page_Address);
 		oled_send_cmd(y);
-		oled_send_cmd((pixels_y/8)-1);
+		oled_send_cmd(display_pages-1);
 	}	else{}
 	if(x < pixels_x)
 	{
@@ -128,7 +110,8 @@ void oled_init(void)
 	oled_send_cmd(CMD_EN_Charge_Pump);
 	oled_send_cmd(CMD_Set_Display_Start_Line);
 	oled_send_cmd(CMD_Set_Memory_Addressing_Mode);
-	oled_send_cmd(22);///////////////////////////////////////////////////
+	oled_send_cmd(0x20);//horizontal addressing
+	go_to_col_page(0, 0);
 	oled_send_cmd(CMD_Set_Segment_Remap+1);
 	oled_send_cmd(CMD_Set_COM_Output_Scan_Direction_Remapped);
 	oled_send_cmd(CMD_Set_COM_Pins_Hardware_Config);
@@ -160,7 +143,8 @@ void oled_init(void)
 	oled_send_cmd(CMD_EN_Charge_Pump);
 	oled_send_cmd(CMD_Set_Display_Start_Line);
 	oled_send_cmd(CMD_Set_Memory_Addressing_Mode);
-	oled_send_cmd(22);///////////////////////////////////////////////////
+	oled_send_cmd(0x20);//horizontal addressing
+	go_to_col_page(0, 0);
 	oled_send_cmd(CMD_Set_Segment_Remap+1);
 	oled_send_cmd(CMD_Set_COM_Output_Scan_Direction_Remapped);
 	oled_send_cmd(CMD_Set_COM_Pins_Hardware_Config);
@@ -189,7 +173,7 @@ void oled_init(void)
 void print_disp_mat(void)
 {
 	uint8_t i=0, k=0;
-	for(k=0; k<(pixels_y/8); k++)
+	for(k=0; k<display_pages; k++)
 	{
 		go_to_col_page(0, k);
 		LL_I2C_HandleTransfer(I2C1, Disp_Addr, LL_I2C_ADDRESSING_MODE_7BIT, 129, LL_I2C_MODE_AUTOEND, LL_I2C_GENERATE_START_WRITE);
@@ -213,7 +197,7 @@ void print_disp_mat(void)
 void delete_RAM(void)
 {
 	uint8_t i=0, k=0;
-	for(k=0; k<(pixels_y/8); k++)
+	for(k=0; k<display_pages; k++)
 	{
 		go_to_col_page(0, k);
 		LL_I2C_HandleTransfer(I2C1, Disp_Addr, LL_I2C_ADDRESSING_MODE_7BIT, 129, LL_I2C_MODE_AUTOEND, LL_I2C_GENERATE_START_WRITE);
@@ -272,7 +256,7 @@ void print_disp_mat(void)
 	uint8_t k=0, l=0;
 	__IO uint32_t tmpreg;
 
-	for(k=0; k<(pixels_y/8); k++)
+	for(k=0; k<display_pages; k++)
 	{
 		go_to_col_page(0, k);
 
@@ -317,7 +301,7 @@ void delete_RAM(void)
 	uint8_t k=0, l=0;
 	__IO uint32_t tmpreg;
 
-	for(k=0; k<(pixels_y/8); k++)
+	for(k=0; k<display_pages; k++)
 	{
 		go_to_col_page(0, k);
 
